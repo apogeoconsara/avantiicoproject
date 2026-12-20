@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atlas · AI Project Operations Agent</title>
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="atlasGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6B4FE0"/><stop offset=".6" stop-color="#3B6FE0"/><stop offset="1" stop-color="#22B5C9"/></linearGradient>
+</defs></svg>
+<div class="app" id="app">
+  <header class="topbar" id="topbar"></header>
+  <div class="body">
+    <aside class="left" id="left" aria-label="Agent configuration"></aside>
+    <main class="center">
+      <div class="toolbar" id="toolbar"></div>
+      <div class="canvas-wrap"><div id="canvas" aria-label="Interactive agent canvas"></div></div>
+      <div class="dock" id="dock"></div>
+    </main>
+    <aside class="right" id="right" aria-label="Live agent activity"></aside>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+<script src="js/core.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/seed.js"></script>
+<script src="js/store.js"></script>
+<script src="js/nodes.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/scenarios.js"></script>
+<script src="js/canvas.js"></script>
+<script src="js/apps.js"></script>
+<script src="js/ui_left.js"></script>
+<script src="js/ui_center.js"></script>
+<script src="js/ui_feed.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
