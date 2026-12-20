@@ -1,0 +1,10 @@
+.env
+*.db
+*.sqlite
+__pycache__/
+node_modules/
+.venv/
+.pytest_cache/
+*.png
+!docs/*.png
+data/
