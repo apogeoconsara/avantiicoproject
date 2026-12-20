@@ -1,0 +1,12 @@
+# Static deploy of the Atlas workspace (Local Simulation, Agent Builder, Assessment).
+# Netlify does not run the Python backend, so Live AI Agent and the Data Explorer
+# stay unavailable there and the app says so (Backend offline).
+[build]
+  publish = "frontend"
+  command = ""
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
