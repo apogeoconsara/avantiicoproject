@@ -20,7 +20,7 @@ async function startServer(extraEnv = {}) {
   for (let i = 0; i < 60; i++) { try { await api('/api/health'); return; } catch (e) { await new Promise((r) => setTimeout(r, 250)); } }
   throw new Error('backend did not start');
 }
-const stopServer = () => { if (server) server.kill(); };
+const stopServer = async () => { if (server) { const s = server; server = null; await new Promise((r) => { s.once('exit', r); s.kill(); setTimeout(r, 3000); }); } };
 
 async function fresh() {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
@@ -196,7 +196,7 @@ const test = async (name, fn, allow) => {
   });
 
   await test('9. Backend outage is reported honestly', async (p) => {
-    stopServer(); await new Promise((r) => setTimeout(r, 800));
+    await stopServer(); await new Promise((r) => setTimeout(r, 300));
     await p.evaluate(() => __atlas.backend.probe()); await p.waitForFunction(() => __atlas.backend.state === 'offline', null, { timeout: 10000 });
     ok(/Backend offline/.test(await p.textContent('.conn')), 'top bar flips to Backend offline');
     await p.click('[data-mode=live]'); await p.waitForSelector('.toast');
@@ -204,7 +204,24 @@ const test = async (name, fn, allow) => {
     await startServer();
   }, /ERR_CONNECTION_REFUSED|Failed to load/);
 
-  browser && await browser.close(); stopServer();
+  await test('10. Public deployment: access code gate', async (p) => {
+    await stopServer(); await startServer({ ATLAS_ACCESS_TOKEN: 'demo-code-123' });
+    await p.evaluate(() => { sessionStorage.clear(); }); await p.reload(); await p.waitForSelector('#bRun');
+    await p.waitForFunction(() => __atlas.backend.state === 'locked', null, { timeout: 8000 });
+    ok(/locked/i.test(await p.textContent('.conn')), 'top bar says the server is locked');
+    ok(!/MOCK|Claude: key set/.test(await p.textContent('.conn')), 'a locked server reveals nothing about the model');
+    await p.click('[data-mode=live]'); await p.waitForSelector('#tkIn');
+    await p.fill('#tkIn', 'wrong'); await p.click('#tkOk'); await p.waitForSelector('#tkErr:not([hidden])');
+    ok(true, 'wrong access code is rejected');
+    await p.fill('#tkIn', 'demo-code-123'); await p.click('#tkOk'); await p.waitForFunction(() => __atlas.backend.state === 'online');
+    ok(/MOCK model/.test(await p.textContent('.conn')), 'correct code unlocks the backend');
+    await p.waitForTimeout(400); await p.click('[data-mode=live]'); await p.waitForFunction(() => __atlas.cfg.mode === 'live');
+    await p.click('#toolbar [data-sc=budget]'); await p.click('#bRun'); ok(await drive(p) === 'completed', 'a live run works through the gate (SSE carries the code)');
+    const raw = await fetch(BASE + '/api/config'); ok(raw.status === 401, 'direct API call without the code is refused');
+    await stopServer(); await startServer();
+  }, /401|403|Failed to load/);
+
+  browser && await browser.close(); await stopServer();
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) { console.log('\nFailures:'); failures.forEach((f) => console.log(' - ' + f)); }
   process.exit(failed ? 1 : 0);

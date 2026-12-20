@@ -1,0 +1,24 @@
+# Render Blueprint: the Atlas backend (API + workspace UI from one origin).
+# Secrets are NOT stored here: ANTHROPIC_API_KEY is entered in the Render dashboard (sync: false),
+# and Render generates ATLAS_ACCESS_TOKEN for you (read it in the service's Environment tab).
+services:
+  - type: web
+    name: atlas-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: ATLAS_HOST
+        value: 0.0.0.0
+      - key: ATLAS_ACCESS_TOKEN
+        generateValue: true
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ATLAS_MODEL
+        value: claude-sonnet-5-5
+      - key: ATLAS_MAX_PAID_RUNS
+        value: "30"

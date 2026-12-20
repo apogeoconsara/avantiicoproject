@@ -46,6 +46,11 @@
 
   async function shell() {
     const root = $('#view-data');
+    if (A.backend.state === 'locked') {
+      root.innerHTML = `<div class="vw-h"><div><h2>Data Explorer</h2><p>The relational database behind the agent.</p></div></div><div class="offline"><b>This server is locked.</b><p>Enter the access code to read and edit the database.</p><p><button class="btn primary" id="dxUnlock">Enter access code</button></p></div>`;
+      $('#dxUnlock').addEventListener('click', async () => { if (await A.api.unlock()) { await A.api.hydrate(); A.topbar(); list = null; cur = null; shell(); } });
+      return;
+    }
     if (A.backend.state !== 'online') {
       root.innerHTML = `<div class="vw-h"><div><h2>Data Explorer</h2><p>The relational database behind the agent.</p></div></div><div class="offline"><b>The backend is offline.</b><p>The Data Explorer edits the SQLite database owned by the backend. Start it and reload:</p><pre>pip install -r requirements.txt\npython -m backend</pre><p class="muted">Local Simulation keeps working without it, on the browser dataset.</p></div>`;
       return;

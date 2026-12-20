@@ -31,6 +31,8 @@ python -m backend               # http://127.0.0.1:8000 serves the API and the w
 Open <http://127.0.0.1:8000>. Without a key, Live mode stays disabled; everything else works.
 To try the full Live pipeline without any API call or cost: `ATLAS_LLM=mock python -m backend`.
 
+Public hosting (Render, with the real Claude API behind an access code and a paid-run cap): see `docs/DEPLOY_RENDER.md` and `render.yaml`.
+
 Offline preview (Local Simulation only, no backend views): `dist/atlas-workspace-preview.html`, rebuilt with `python3 tools/bundle.py`.
 
 ## What is in it
@@ -67,9 +69,9 @@ The model is given read tools and *proposal* tools only. It has no tool that wri
 ## Tests
 
 ```bash
-python -m pytest tests/test_backend.py   # 25 backend tests (scripted model double, no network)
+python -m pytest tests/test_backend.py   # 28 backend tests (scripted model double, no network)
 node tests/e2e.js                        # 53 browser checks, Local Simulation (backend deliberately unreachable)
-node tests/e2e_live.js                   # 89 browser checks, Live pipeline against a real backend process + mock model
+node tests/e2e_live.js                   # 96 browser checks, Live pipeline against a real backend process + mock model
 ```
 
 `e2e_live.js` starts its own backend on port 8765 with a temporary database. No Claude call is made.
