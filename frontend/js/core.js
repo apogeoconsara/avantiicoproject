@@ -4,6 +4,7 @@
 
   A.$ = (s, r = document) => r.querySelector(s);
   A.$$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  A.views = A.views || {};
   A.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   A.h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
   A.money = (n) => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US');

@@ -157,7 +157,7 @@
       opts = opts || {};
       const n = nodes[key];
       begin({ phase: 'tools', layer: 'ai', title: `Calling ${n.short}`, now: `Calling ${n.short} · ${fn}(${argStr(args)})`, node: key, stage: 'tool', plan: opts.plan });
-      const tc = 'TC-' + A.pad(store.next('tc'), 4);
+      const tc = opts.tc || 'TC-' + A.pad(store.next('tc'), 4);
       const blk = emitBlock({ id: 'b' + run.step, kind: 'tool', layer: 'ai', node: key, fn, args, status: 'running', tc, plan: opts.plan });
       fx.node(key, 'active'); fx.edge('atlas', key, 'ai', true);
       const ok = await connect(key, blk, !!opts.required, `${fn}(${argStr(args)})`);
@@ -168,7 +168,7 @@
       const res = compute();
       const ids = {};
       const evs = res.evidence.map((e) => {
-        const id = 'E' + (++run.evN); ids[e.key || id] = id;
+        const id = e.id || 'E' + (++run.evN); ids[e.key || id] = id; if (e.id) run.evN = Math.max(run.evN, +e.id.slice(1) || 0);
         const it = { id, source: key, ref: e.ref, text: e.text, data: e.data || null, tc };
         run.evidence[id] = it; return it;
       });
@@ -182,6 +182,15 @@
       fx.node(key, 'used'); fx.edge('atlas', key, 'ai', false);
       await end();
       return { ids, evidence: evs, raw: res.raw, summary: res.summary };
+    },
+
+    /* live mode: evidence produced by a deterministic tool call (ids are assigned by the backend) */
+    addEvidence(list, tc, source) {
+      list.forEach((e) => { run.evidence[e.id] = { id: e.id, source: source || 'policy', ref: e.ref, text: e.text, data: e.data || null, tc }; run.evN = Math.max(run.evN, +e.id.slice(1) || 0); });
+    },
+    recordTool({ id, node, fn, args, response, summary, evidence }) {
+      run.toolCalls.push({ id, node, fn, args, response, summary, t: simStamp(), evidence: evidence.map((e) => e.id) });
+      audit('tool.call', node, `${fn}(${argStr(args)}) → ${summary}`, 'Rules engine');
     },
 
     async calc({ title, formula, head, rows, result, cites, plan, stage }) {
@@ -224,12 +233,12 @@
       await end('Plan revised');
     },
 
-    async findings({ facts, hypotheses, recs, plan }) {
+    async findings({ facts, hypotheses, recs, plan, dropped: extraDropped }) {
       begin({ phase: 'analyzing', layer: 'ai', title: 'Drawing findings', now: 'Separating facts, hypotheses and recommendations', node: 'atlas', stage: 'observation', plan });
       fx.node('atlas', 'active');
       const dropped = recs.filter((r) => !r.cites || !r.cites.length);
       recs = recs.filter((r) => r.cites && r.cites.length);
-      emitBlock({ id: 'b' + run.step, kind: 'findings', layer: 'ai', title: 'Findings', facts, hypotheses, recs, dropped: dropped.length });
+      emitBlock({ id: 'b' + run.step, kind: 'findings', layer: 'ai', title: 'Findings', facts, hypotheses, recs, dropped: dropped.length + (extraDropped || 0) });
       if (dropped.length) audit('policy.drop', 'findings', `${dropped.length} recommendation(s) dropped: no evidence cited (POL-06)`, 'Rules engine');
       log('atlas', 'info', 'Findings', { facts, hypotheses, recs });
       await wait(1100 + (facts.length + hypotheses.length + recs.length) * 280);
@@ -353,7 +362,7 @@
       return list;
     },
 
-    async remember({ text, tags, plan }) {
+    async remember({ text, tags, plan, external: ext }) {
       if (!A.cfg.memory || !A.cfg.tools.dataverse) { run.memorySkipped = true; return null; }
       begin({ phase: 'executing', layer: 'ai', title: 'Updating memory', now: 'Writing a memory note to Dataverse', node: 'dataverse', stage: 'memory', plan });
       fx.node('dataverse', 'active'); fx.edge('atlas', 'dataverse', 'ai', true);
@@ -361,8 +370,8 @@
       const ok = await connect('dataverse', blk, false, 'write_memory');
       if (!ok) { fx.edge('atlas', 'dataverse', 'ai', false); await end(); return null; }
       await fx.packet('atlas', 'dataverse', { layer: 'ai', label: 'memory', ms: 800 });
-      const id = 'MEM-' + A.pad(store.next('mem'), 4);
-      store.addMemory({ id, project: 'P-104', tags, created: A.db.today, source: run.id, text });
+      const id = ext && ext.id ? ext.id : 'MEM-' + A.pad(store.next('mem'), 4);
+      if (!ext) store.addMemory({ id, project: 'P-104', tags, created: A.db.today, source: run.id, text });
       patch(blk, { status: 'ok', memId: id });
       log('dataverse', 'received', 'Memory ' + id, { text });
       audit('memory.write', 'atl_agentmemory/' + id, text);
@@ -373,7 +382,7 @@
       return id;
     },
 
-    async finish({ headline, summary, artifacts, notes }) {
+    async finish({ headline, summary, artifacts, notes, external }) {
       begin({ phase: 'completed', layer: 'det', title: 'Recording outcome', now: 'Recording the outcome', node: 'dataverse', stage: 'memory' });
       if (run.activePlan) planSet(run.activePlan, 'done');
       run.plan.forEach((p) => { if (p.status === 'todo') { p.status = 'skipped'; } });
@@ -381,21 +390,24 @@
       const recId = 'RUN-REC-' + A.pad(store.next('rrec'), 4);
       const rec = { id: recId, run: run.id, scenario: E.scenario, status: 'Completed', steps: run.step, counts: Object.assign({}, run.counts), headline, finished: simStamp() };
       let recArt = null;
-      if (A.cfg.tools.dataverse) {
+      if (external) {
+        /* live run: records, approvals and audit already live in the backend database; show exactly those */
+        external.forEach((a) => run.artifacts.push(a));
+      } else if (A.cfg.tools.dataverse) {
         store.addRunRec(rec);
         recArt = { app: 'dataverse', kind: 'run', id: recId, title: 'Agent run record', summary: headline, table: 'atl_agentrun', record: rec };
         run.artifacts.push(recArt);
         audit('write.executed', 'dataverse', `${recId} · agent run record`, 'Rules engine');
       } else run.gaps.push('Dataverse not authorized: run record not stored');
-      run.approvals.forEach((a) => { if (a.status === 'approved' || a.status === 'rejected') run.artifacts.push({ app: 'teams', kind: 'approval', id: a.id, title: 'Approval request and decision', summary: `${a.status} by ${a.approver}`, record: a }); });
-      run.artifacts.push({ app: 'audit', kind: 'audit', id: run.id, title: 'Audit trail', summary: `${run.audit.length + 1} entries for this run` });
+      if (!external) run.approvals.forEach((a) => { if (a.status === 'approved' || a.status === 'rejected') run.artifacts.push({ app: 'teams', kind: 'approval', id: a.id, title: 'Approval request and decision', summary: `${a.status} by ${a.approver}`, record: a }); });
+      if (!external) run.artifacts.push({ app: 'audit', kind: 'audit', id: run.id, title: 'Audit trail', summary: `${run.audit.length + 1} entries for this run` });
       const all = run.artifacts.slice();
       run.final = { headline, summary, notes };
       emitBlock({ id: 'b' + run.step, kind: 'outcome', layer: 'det', title: 'Final outcome', headline, summary, notes, artifacts: all, gaps: run.gaps.slice(), counts: Object.assign({}, run.counts), steps: run.step, audit: run.audit.length + 1 });
       audit('run.completed', run.id, headline);
       setState('completed');
       bus.emit('outcome', { artifacts: all });
-      store.saveRun({ id: run.id, scenario: E.scenario, status: 'Completed', steps: run.step, counts: run.counts, artifacts: all.map((a) => ({ app: a.app, id: a.id })), headline });
+      if (!external) store.saveRun({ id: run.id, scenario: E.scenario, status: 'Completed', steps: run.step, counts: run.counts, artifacts: all.map((a) => ({ app: a.app, id: a.id })), headline });
     }
   };
   E.ctx = ctx;
@@ -416,7 +428,7 @@
   };
   E.start = async function () {
     if (E.running) return;
-    const sc = A.scenarios[E.scenario];
+    const sc = A.cfg.mode === 'live' ? A.scenarios.live : A.scenarios[E.scenario];
     clock.paused = false; bus.emit('ctl', { paused: false });
     const meta = A.scenarioMeta[E.scenario];
     const seq = store.next('run');

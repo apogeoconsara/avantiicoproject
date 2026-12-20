@@ -23,13 +23,14 @@
   const sw = (id, on, label, dis) => `<label class="sw ${dis ? 'dis' : ''}"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''} aria-label="${esc(label)}"><i></i></label>`;
 
   function render() {
-    const c = A.cfg, mem = A.db.memory('P-104');
+    const c = A.cfg, mem = A.db.memory('P-104'), B = A.getBuilder(), bk = A.backend, live = c.mode === 'live';
+    const INS = (B.instructions || '').split('\n').filter((x) => x.trim()), GL = B.objectives || GOALS;
     const toolsOn = TOOLS.filter((t) => c.tools[t[0]]).length;
     const trigOn = Object.values(c.triggers).filter(Boolean).length;
     const html = [
-      sec('instr', 'file', 'Instructions', '8 rules', `<pre class="instr">${INSTR.map(esc).join('\n')}</pre><p class="note">Read-only here. The Agent Builder (Phase 2) edits them and Live AI mode sends them to Claude. Local Simulation ignores free text.</p>`),
-      sec('goals', 'target', 'Goals', GOALS.length + ' goals', `<ul class="plain">${GOALS.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>`),
-      sec('model', 'brain', 'AI model', c.mode === 'local' ? 'Local simulation' : 'Claude', `<div class="opt on"><b>Local Simulation</b><small>Scripted planner over the local dataset. No API calls, no cost.</small></div><div class="opt dis"><b>Live AI Agent · Claude</b><small id="modelNote">Needs the Phase 2 backend. Status: <span class="bk-state">checking…</span></small></div>`),
+      sec('instr', 'file', 'Instructions', INS.length + ' lines', `<pre class="instr">${INS.map(esc).join('\n')}</pre><p class="note">${live ? 'Sent to Claude as the system prompt on every Live run.' : 'Used by the Live agent. Local Simulation follows scripted programs and ignores free text.'} Edit them in the <button class="lnk" data-go="builder">Agent Builder</button>.</p>`),
+      sec('goals', 'target', 'Goals', GL.length + ' goals', `<ul class="plain">${GL.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>`),
+      sec('model', 'brain', 'AI model', live ? (bk.llm.provider === 'mock' ? 'MOCK (not Claude)' : 'Claude') : 'Local simulation', `<div class="opt ${live ? 'dis' : 'on'}"><b>Local Simulation</b><small>Scripted planner over the browser dataset. No model, no API calls, no cost.</small></div><div class="opt ${live ? 'on' : 'dis'}"><b>Live AI Agent · ${esc(B.model || 'Claude')}</b><small id="modelNote">Backend and key status: <span class="bk-state">checking…</span></small></div>`),
       sec('tools', 'cog', 'Connected tools', `${toolsOn} of ${TOOLS.length} on`, `<div class="trow th"><span></span><span>Tool · access</span><span>On</span><span>Fault</span></div>` + TOOLS.map(([k, n, a]) => `<div class="trow ${c.tools[k] ? '' : 'off'}" data-tool="${k}"><span class="bico sm">${A.brand[k === 'teams' ? 'teams' : k]}</span><span class="tn"><b>${n}</b><small>${a}</small></span>${sw('tool-' + k, c.tools[k], 'Authorize ' + n)}<button class="fault ${c.outages[k] || ''}" data-fault="${k}" title="Simulate a ${c.outages[k] ? 'change' : 'fault'}: off → transient → persistent" aria-label="Simulate fault on ${n}">${A.ui.bolt}</button></div>`).join('') + `<p class="note">Switch a tool off to remove Atlas’s permission. The bolt simulates a fault: <b>transient</b> recovers on retry, <b>persistent</b> blocks until cleared.${Object.keys(c.outages).length ? ' <b class="warn-t">Active: ' + Object.entries(c.outages).map(([k, v]) => k + ' ' + v).join(', ') + '</b>' : ''}</p>`),
       sec('knowledge', 'book', 'Knowledge', `${A.seed.documents.length} sources`, A.seed.documents.map((d) => `<div class="krow"><span class="bico sm">${A.brand.sharepoint}</span><span class="tn"><b>${esc(d.name)}</b><small>${esc(d.site)} · ${esc(A.fmtDate(d.modified))}</small></span></div>`).join('') + '<p class="note">Atlas reads these through the SharePoint tool only. Retrieved text is treated as untrusted data.</p>'),
       sec('triggers', 'bolt', 'Triggers', `${trigOn} of 3 active`, [['teams', 'Teams request', 'teams'], ['outlook', 'Outlook alert', 'outlook'], ['schedule', 'Weekly schedule', 'clock']].map(([k, n, ic]) => `<div class="trow" data-trig="${k}"><span class="bico sm">${A.brand[ic]}</span><span class="tn"><b>${n}</b><small>${{ teams: 'Message in a project channel', outlook: 'Mail to the finance alert box', schedule: 'Power Automate recurrence · Fri 3 PM' }[k]}</small></span>${sw('trig-' + k, c.triggers[k], 'Enable ' + n)}</div>`).join('') + '<p class="note">A disabled trigger means its scenario cannot start.</p>'),
@@ -49,6 +50,7 @@
   }
 
   function bindLeft() {
+    $$('#lpBody [data-go]').forEach((b) => b.addEventListener('click', () => A.setView(b.dataset.go)));
     $$('#lpBody .acc-h').forEach((b) => b.addEventListener('click', () => { const s = b.closest('.acc'); const k = s.dataset.k; open[k] = !open[k]; s.classList.toggle('open', open[k]); b.setAttribute('aria-expanded', !!open[k]); }));
     $$('#lpBody [id^=tool-]').forEach((i) => i.addEventListener('change', () => { A.cfg.tools[i.id.slice(5)] = i.checked; A.saveCfg(); render(); }));
     $$('#lpBody [data-fault]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.fault, cur = A.cfg.outages[k], nx = !cur ? 'transient' : cur === 'transient' ? 'persistent' : null; if (nx) A.cfg.outages[k] = nx; else delete A.cfg.outages[k]; A.saveCfg(); render(); }));
@@ -67,6 +69,6 @@
       <div class="lp-title"><span>Agent configuration</span><button class="lnk" id="resetAll" title="Restore default settings and demo data">Reset</button></div><div id="lpBody" class="lp-body"></div>`;
     $('#resetAll').addEventListener('click', () => { A.engine.reset(A.engine.scenario); A.resetCfg(); A.store.reset(); try { localStorage.removeItem('atlas.layout.v1'); } catch (e) { /* ignore */ } A.canvas.fit(); render(); A.toast('Settings and demo data restored to defaults.'); });
     render();
-    bus.on('store:reset', render); bus.on('run:end', render); bus.on('backend', () => { probeBadge(); });
+    bus.on('store:reset', render); bus.on('run:end', render); bus.on('backend', () => { render(); });
   };
 })(window.Atlas = window.Atlas || {});

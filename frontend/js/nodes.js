@@ -61,6 +61,7 @@
   A.scenarioMeta = {
     health: { n: 1, key: 'health', short: 'Project Health', title: 'Project Health Analysis', trigger: 'teams', triggerLabel: 'Teams request', start: '2026-12-18T10:42:07' },
     budget: { n: 2, key: 'budget', short: 'Budget Overrun', title: 'Budget Overrun', trigger: 'outlook', triggerLabel: 'Outlook alert', start: '2026-12-18T10:44:40' },
+    free: { n: 4, key: 'free', short: 'Ask Atlas', title: 'Free request', trigger: 'teams', triggerLabel: 'Teams request', start: '2026-12-18T11:05:00' },
     timesheet: { n: 3, key: 'timesheet', short: 'Weekly Timesheet', title: 'Weekly Timesheet', trigger: 'schedule', triggerLabel: 'Weekly schedule', start: '2026-12-18T15:00:00' }
   };
   A.scenarios = A.scenarios || {};

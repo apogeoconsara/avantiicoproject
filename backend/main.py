@@ -68,7 +68,7 @@ def health() -> dict:
         "status": "ok", "backend": "online",
         "llm": {"provider": p, "configured": p != "none", "connected_verified": False, "model": cfg["model"] if p == "anthropic" else ("mock-test-double" if p == "mock" else None),
                 "label": {"anthropic": "Claude API key configured (verified at first call)", "mock": "MOCK test double. Not Claude.", "none": "No API key configured: Claude is not connected"}[p]},
-        "usage": {"session": {"calls": s["calls"], "tokens_in": s["tokens_in"], "tokens_out": s["tokens_out"], "runs": s["runs"]}, "lifetime": u},
+        "usage": {"session": {"calls": s["calls"], "tokens_in": s["tokens_in"], "tokens_out": s["tokens_out"], "runs": s["runs"], "mock_calls": s["mock_calls"]}, "lifetime": u},
         "db": {"path": str(db.DB_PATH.name), "rows": {t: db.count(t) for t in db.TABLES}},
     }
 

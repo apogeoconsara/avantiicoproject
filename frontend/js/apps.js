@@ -20,14 +20,14 @@
   V.task = (t) => {
     const stat = { Done: 'green', 'In progress': 'blue', Blocked: 'red', 'Not started': 'gray' }[t.status] || 'gray';
     const deps = (t.depends_on || []).map((d) => { const x = db.task(d); return `<div class="dep"><b>${d}</b> ${x ? esc(x.name) : ''} ${x ? pill(x.status, 'gray') : ''}</div>`; }).join('');
-    const fromAtlas = (t.created_by || '').startsWith('Atlas');
+    const fromAtlas = (t.created_by || '').toLowerCase().startsWith('atlas');
     return `<div class="as-task"><div class="as-head"><span class="as-check ${t.status === 'Done' ? 'done' : ''}">${A.ui.check}</span><h2>${esc(t.name)}</h2></div>
       <div class="as-grid">${kv([['Task ID', `<b>${t.id}</b>`], ['Assignee', `${av(t.assignee, 20)} ${esc(emp(t.assignee).name)}`], ['Due date', esc(A.fmtDate(t.due)) + ', 2026'], ['Status', pill(t.status, stat)], ['Project', 'Orion · P-104'], ['Tags', (t.tags || []).map((x) => pill(x, 'gray')).join(' ') || '—'], ['Depends on', deps || '—']])}</div>
       ${t.notes || t.note ? `<h4>Description</h4><p class="as-desc">${esc(t.notes || t.note)}</p>` : ''}
       ${fromAtlas ? `<div class="prov"><b>Created by Atlas</b> through an approved Power Automate flow<br>Run <code>${esc(t.run || '')}</code> · idempotency key <code>${esc(t.key || '')}</code> · created ${esc(t.created)}</div>` : `<div class="prov muted">Created by ${esc(emp(t.created_by || t.assignee).name)}${t.created ? ' · ' + esc(t.created) : ''}${t.key ? ' · key <code>' + esc(t.key) + '</code>' : ''}</div>`}</div>`;
   };
   V.asanaHome = (hl) => {
-    const rows = db.tasks('P-104').map((t) => `<tr class="${t.id === hl ? 'hl' : ''} ${(t.created_by || '').startsWith('Atlas') ? 'atl' : ''}" data-open="asana:${t.id}"><td><b>${t.id}</b></td><td>${esc(t.name)}</td><td>${av(t.assignee, 18)} ${esc(emp(t.assignee).name)}</td><td>${esc(A.fmtDate(t.due))}</td><td>${pill(t.status, { Done: 'green', 'In progress': 'blue', Blocked: 'red' }[t.status] || 'gray')}</td></tr>`).join('');
+    const rows = db.tasks('P-104').map((t) => `<tr class="${t.id === hl ? 'hl' : ''} ${(t.created_by || '').toLowerCase().startsWith('atlas') ? 'atl' : ''}" data-open="asana:${t.id}"><td><b>${t.id}</b></td><td>${esc(t.name)}</td><td>${av(t.assignee, 18)} ${esc(emp(t.assignee).name)}</td><td>${esc(A.fmtDate(t.due))}</td><td>${pill(t.status, { Done: 'green', 'In progress': 'blue', Blocked: 'red' }[t.status] || 'gray')}</td></tr>`).join('');
     return `<h3 class="aw-h">Orion · P-104 · List</h3><table class="tbl"><thead><tr><th>ID</th><th>Task</th><th>Assignee</th><th>Due</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table><p class="muted sm">Rows created by Atlas are tinted. Click a row to open it.</p>`;
   };
   V.draft = (d) => {
@@ -78,6 +78,14 @@
   A.apps = {
     /* open a record Atlas created (artifact) or an app home */
     open(app, id, art) {
+      if (art && art.live && (art.kind === 'audit' || (app === 'd365' && art.record))) return openLive(app, id, art);
+      if (art && art.live && art.record) {
+        const r = art.record;
+        if (app === 'asana') return show(frame('asana', esc(id), V.task(Object.assign({}, r, { run: r.run_id || '', notes: r.note }))));
+        if (app === 'teams' && art.kind !== 'approval') return show(frame('teams', esc(id), V.msg(Object.assign({}, r, { run: r.run_id }))));
+        if (art.kind === 'approval') return show(frame('teams', esc(id), V.approval(Object.assign({}, art, { record: Object.assign({}, r, { decidedAt: r.decided }) }))));
+        if (app === 'dataverse') return show(frame('dataverse', esc(id), V.record(Object.assign({}, art, { table: art.kind === 'run' ? 'agent_runs' : 'risks' }))));
+      }
       let body, title = id || 'Home';
       if (app === 'asana') { const t = id && db.task(id); body = t ? V.task(t) : V.asanaHome(); title = t ? t.id : 'Orion'; }
       else if (app === 'd365') { const d = store.state().drafts.find((x) => x.id === id); body = d ? V.draft(d) : V.d365Home(); title = d ? d.id : 'Timesheets'; }
@@ -93,6 +101,21 @@
     },
     home(app) { this.open(app, null); }
   };
+  /* live artifacts whose detail lives in the backend database: timesheet drafts and the audit trail */
+  async function openLive(app, id, art) {
+    try {
+      if (art.kind === 'audit') {
+        const r = await A.api.get('/api/runs/' + encodeURIComponent(id));
+        const rows = (r.audit || []).map((x) => `<tr><td><b>${esc(x.id)}</b></td><td>${esc(x.actor)}</td><td><code>${esc(x.action)}</code></td><td>${esc(x.target)}</td><td>${esc(x.detail)}</td></tr>`).join('');
+        return show(frame('audit', esc(id), `<h3 class="aw-h">Audit trail · ${esc(id)} <span class="muted sm">${(r.audit || []).length} entries</span></h3><table class="tbl aud"><thead><tr><th>ID</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead><tbody>${rows}</tbody></table>`, 'wide'));
+      }
+      const t = art.record, L = (await A.api.get('/api/tables/timesheet_lines?limit=500&q=' + encodeURIComponent(t.id))).rows.filter((x) => x.timesheet === t.id);
+      const dates = Array.from(new Set(L.map((x) => x.date))).sort(), by = {};
+      L.forEach((x) => { const k = x.activity + '|' + x.task; (by[k] = by[k] || { activity: x.activity, task: x.task, hours: {} }).hours[x.date] = (by[k].hours[x.date] || 0) + x.hours; });
+      const d = { id: t.id, emp: t.emp, state: t.state, total: t.total, run: t.run_id, key: t.key, existing: 0, dayTotals: dates.map((x) => ({ date: x, hours: L.filter((l) => l.date === x).reduce((a, l) => a + l.hours, 0) })), lines: Object.values(by) };
+      show(frame('d365', esc(id), V.draft(d)));
+    } catch (e) { show(frame(app, esc(id), `<p class="muted">Could not read this record from the backend: ${esc(e.message)}</p>`)); }
+  }
   function findDv(id) {
     const S = store.state();
     const r = S.risks.find((x) => x.id === id); if (r) return { id, table: 'atl_riskitem', record: r };

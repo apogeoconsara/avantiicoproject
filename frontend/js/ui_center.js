@@ -9,8 +9,10 @@
   /* ============================== toolbar ============================== */
   function toolbar() {
     const c = A.cfg, e = E();
+    const SCL = c.mode === 'live' ? SC.concat('free') : SC;
     $('#toolbar').innerHTML = `<div class="tb-row">
-      <div class="seg sc" role="tablist" aria-label="Scenario">${SC.map((k, i) => { const m = A.scenarioMeta[k], off = !c.triggers[m.trigger]; return `<button role="tab" class="${e.scenario === k ? 'on' : ''} ${off ? 'trg-off' : ''}" data-sc="${k}" aria-selected="${e.scenario === k}" title="${m.title}${off ? ' · trigger disabled' : ''}"><i>${m.n}</i>${m.short}</button>`; }).join('')}</div>
+      ${c.mode === 'live' ? `<span class="livetag" title="${A.backend.llm.provider === 'mock' ? 'MOCK test double. Not Claude.' : 'Real Claude calls through the backend'}">${A.backend.llm.provider === 'mock' ? 'LIVE · MOCK MODEL' : 'LIVE AI AGENT'}</span>` : ''}
+      <div class="seg sc" role="tablist" aria-label="Scenario">${SCL.map((k, i) => { const m = A.scenarioMeta[k], off = !c.triggers[m.trigger]; return `<button role="tab" class="${e.scenario === k ? 'on' : ''} ${off ? 'trg-off' : ''}" data-sc="${k}" aria-selected="${e.scenario === k}" title="${m.title}${off ? ' · trigger disabled' : ''}"><i>${m.n}</i>${m.short}</button>`; }).join('')}</div>
       <span class="grow"></span>
       <span class="spill" id="statePill"><i></i><em>Waiting</em></span><span class="pausedtag" id="pausedTag" hidden>Paused</span></div>
     <div class="tb-row ctl">
@@ -22,7 +24,7 @@
       <span class="grow"></span>
       <div class="seg spd" role="group" aria-label="Execution speed"><label>Speed</label>${[0.5, 1, 2, 4].map((s) => `<button data-sp="${s}" class="${c.speed === s ? 'on' : ''}">${s}×</button>`).join('')}</div>
       <button class="btn" id="bInspect" title="Open the raw request and response of the latest tool call (I)">${A.ui.search}<span>Inspect Data</span></button></div>`;
-    $$('#toolbar [data-sc]').forEach((b) => b.addEventListener('click', () => { e.reset(b.dataset.sc); buildTrigger(); toolbar(); syncCtl(); }));
+    $$('#toolbar [data-sc]').forEach((b) => b.addEventListener('click', () => { if (e.running) return A.toast('Restart or wait for the run to finish before switching scenario.'); e.reset(b.dataset.sc); buildTrigger(); toolbar(); syncCtl(); }));
     $$('#toolbar [data-rm]').forEach((b) => b.addEventListener('click', () => { A.cfg.runMode = b.dataset.rm; A.saveCfg(); toolbar(); syncCtl(); }));
     $$('#toolbar [data-sp]').forEach((b) => b.addEventListener('click', () => { e.setSpeed(+b.dataset.sp); toolbar(); syncCtl(); }));
     $('#bRun').addEventListener('click', runClick);
@@ -32,7 +34,7 @@
     $('#bInspect').addEventListener('click', () => { inspectTc = null; setDock('data', true); });
     syncCtl(); setPill(e.state);
   }
-  function runClick() { const e = E(); if (e.running) return; if (e.state !== 'waiting') { e.restart(); } else e.start(); }
+  function runClick() { const e = E(); if (e.running) return; if (A.cfg.mode === 'live' && e.scenario === 'free' && !A.live.prompt.trim()) { A.toast('Type a request for Atlas first.'); const t = $('#liveText'); if (t) t.focus(); return; } if (e.state !== 'waiting') { e.restart(); } else e.start(); }
   function syncCtl() {
     const e = E(), run = e.running, paused = A.clock.paused;
     const r = $('#bRun'); if (!r) return;
@@ -76,12 +78,24 @@
         <div class="mk-body ol"><h4>${esc(m.subject)}</h4><div class="ol-from"><span class="av" style="background:#C239B3">FO</span><div><b>${esc(m.from)}</b> &lt;${esc(m.fromAddr)}&gt;<br><small>To: Maya Chen · Fri 10:44 AM</small></div></div>
         <p>${esc(m.body)}</p><table class="mini"><tr><td>Approved budget</td><td>${A.money(120000)}</td><td>Forecast (alert)</td><td>${A.money(m.claimedForecast)}</td></tr><tr><td>Variance (alert)</td><td>${A.signed(m.claimedVariance)} (${A.pct(m.claimedPct)})</td><td>Threshold</td><td>${m.threshold}%</td></tr></table>
         <div class="deliv ${delivered ? 'ok' : ''}">${delivered ? A.ui.check + ' Delivered to Atlas' : A.ui.clock + ' Waiting: press Run Agent to deliver this email'}</div></div></div>`;
+    } else if (k === 'free') {
+      const me = db.employee('E01');
+      body = `<div class="mock teams"><div class="mk-bar"><span class="bico sm">${A.brand.teams}</span><b>Microsoft Teams</b><span class="mk-crumb">Project Orion › <b>Orion Delivery</b></span><span class="flag ok">New message</span></div>
+        <div class="mk-body"><div class="tm-msg new"><span class="av" style="background:${me.color}">${me.initials}</span><div style="flex:1"><div class="tm-meta"><b>${esc(me.name)}</b> <span>now</span></div>
+        <div class="composer"><span class="mention">@Atlas</span><textarea id="liveText" rows="2" maxlength="1200" placeholder="Ask Atlas anything about Orion: status, risks, budget, time entries…" ${delivered ? 'disabled' : ''}>${esc(A.live.prompt)}</textarea></div>
+        <div class="presets">${A.live.PRESETS.map(([t], i) => `<button class="chip" data-pre="${i}" ${delivered ? 'disabled' : ''}>${esc(t)}</button>`).join('')}</div></div></div>
+        <div class="deliv ${delivered ? 'ok' : ''}">${delivered ? A.ui.check + ' Delivered to Atlas' : A.ui.clock + ' Type a request, then press Run Agent. Any request works: the agent plans its own tool calls.'}</div></div></div>`;
     } else {
       body = `<div class="mock flow"><div class="mk-bar"><span class="bico sm">${A.brand.flow}</span><b>Power Automate</b><span class="mk-crumb">Cloud flow › <b>Weekly timesheet review</b></span><span class="flag ok">On</span></div>
         <div class="mk-body fl"><div class="fl-step"><span class="bico sm">${A.brand.clock}</span><div><b>Recurrence</b><small>Every 1 week · Friday · 3:00 PM</small></div><span class="fl-next">Next run: Fri Dec 18, 3:00 PM</span></div><div class="fl-arrow"></div>
         <div class="fl-step"><span class="bico sm">${A.brand.atlas}</span><div><b>Run agent · Atlas</b><small>employee = E01 (Maya Chen) · week = 2026-W51 · from = 2026-12-14 · to = 2026-12-18</small></div></div>
         <div class="deliv ${delivered ? 'ok' : ''}">${delivered ? A.ui.check + ' Trigger fired' : A.ui.clock + ' Armed: press Run Agent to fire the trigger now'}</div></div></div>`;
     }
+    setTimeout(() => {
+      const ta = $('#liveText'); if (!ta) return;
+      ta.addEventListener('input', () => A.live.setPrompt(ta.value));
+      $$('#dkBody [data-pre]').forEach((b) => b.addEventListener('click', () => { ta.value = A.live.PRESETS[+b.dataset.pre][1]; A.live.setPrompt(ta.value); ta.focus(); }));
+    }, 0);
     $('#dkBody').innerHTML = (off ? `<div class="banner warn">${A.ui.warn}<span>This trigger is disabled in Agent configuration. Atlas will not receive the event.</span></div>` : '') + body;
   }
 
@@ -135,5 +149,6 @@
   bus.on('cfg', () => { if (dockTab === 'trigger') buildTrigger(); if (dockTab === 'node') buildNode(); });
 
   A.centerInit = function () { toolbar(); dock(); };
+  A.centerRefresh = function () { toolbar(); buildTrigger(); };
   A.dock = { set: setDock };
 })(window.Atlas = window.Atlas || {});

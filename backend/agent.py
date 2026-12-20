@@ -16,7 +16,7 @@ from . import db, policy, tools
 from .llm import LLMUnavailable, make_llm, provider_name
 
 RUNS: dict[str, "Run"] = {}
-SESSION = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "runs": 0}
+SESSION = {"calls": 0, "tokens_in": 0, "tokens_out": 0, "runs": 0, "mock_calls": 0}
 
 
 class LimitError(Exception):
@@ -82,9 +82,12 @@ def _bump_usage(r: Run, tin: int, tout: int) -> None:
     r.llm_calls += 1
     r.tokens_in += tin
     r.tokens_out += tout
-    SESSION["calls"] += 1
-    SESSION["tokens_in"] += tin
-    SESSION["tokens_out"] += tout
+    if r.provider == "mock":  # a test double is never counted as Claude usage
+        SESSION["mock_calls"] += 1
+    else:
+        SESSION["calls"] += 1
+        SESSION["tokens_in"] += tin
+        SESSION["tokens_out"] += tout
     u = db.kv_get("usage", {"calls": 0, "tokens_in": 0, "tokens_out": 0, "runs": 0, "mock_calls": 0})
     k = "mock_calls" if r.provider == "mock" else "calls"
     u[k] = u.get(k, 0) + 1

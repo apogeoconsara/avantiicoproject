@@ -1,4 +1,4 @@
-/* Atlas Phase 1 — end-to-end checks (headless Chromium via Playwright).
+/* Atlas — Local Simulation end-to-end checks (backend deliberately unreachable) (headless Chromium via Playwright).
    Run:  node tests/e2e.js          (uses frontend/index.html over file://)
    Every test starts from a fresh browser context, so localStorage is empty. */
 const { chromium } = require('playwright');
@@ -11,8 +11,9 @@ const ok = (cond, name) => { if (cond) { passed++; console.log('  ✓ ' + name);
 
 async function fresh(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  await ctx.route('http://127.0.0.1:8000/**', (r) => r.abort()); // this file tests the offline (file://) experience, whatever is running locally
   const p = await ctx.newPage(); p.errors = [];
-  p.on('pageerror', (e) => p.errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') p.errors.push(m.text()); });
+  p.on('pageerror', (e) => p.errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/ERR_FAILED|ERR_CONNECTION|Failed to load resource/.test(m.text())) p.errors.push(m.text()); });
   await p.goto(URL); await p.waitForSelector('#bRun');
   await p.evaluate((f) => { __atlas.clock.speed = f; }, opts.speed || FAST);
   return p;
