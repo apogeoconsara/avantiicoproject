@@ -6,6 +6,7 @@ The Claude API key is read from the backend environment (ANTHROPIC_API_KEY, or a
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
 import re
@@ -15,7 +16,7 @@ from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +38,39 @@ from .llm import LLMUnavailable, make_llm, provider_name  # noqa: E402
 
 app = FastAPI(title="Atlas backend", version="2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["null"], allow_origin_regex=r"^http://(127\.0\.0\.1|localhost)(:\d+)?$",
-                   allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type"])
+                   allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type", "X-Atlas-Token"])
+
+
+
+# ------------------------------------------------------------------ access control for public deployments
+# ATLAS_ACCESS_TOKEN (backend env var): when set, every /api call except a minimal /api/health needs the header X-Atlas-Token.
+# Static files carry no data and no secret, so they stay open. Without the variable (local use) nothing changes.
+def _token() -> str:
+    return os.environ.get("ATLAS_ACCESS_TOKEN", "").strip()
+
+
+def _authed(request: Request) -> bool:
+    t = _token()
+    return not t or hmac.compare_digest(request.headers.get("x-atlas-token", ""), t)
+
+
+@app.middleware("http")
+async def access_gate(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path != "/api/health" and request.method != "OPTIONS" and not _authed(request):
+        return JSONResponse({"detail": "Access code required."}, status_code=401)
+    return await call_next(request)
+
+
+PAID_RUNS = {"n": 0}  # paid runs started by this process; capped by ATLAS_MAX_PAID_RUNS (default 30)
+
+
+def _paid_cap() -> int:
+    try:
+        return int(os.environ.get("ATLAS_MAX_PAID_RUNS", "30"))
+    except ValueError:
+        return 30
+
 
 SCENARIOS = {"health", "budget", "timesheet", "free"}
 ENUMS: dict[str, dict[str, list[str]]] = {
@@ -59,13 +92,16 @@ FKS: dict[str, dict[str, str]] = {
 
 # ------------------------------------------------------------------ health / config
 @app.get("/api/health")
-def health() -> dict:
+def health(request: Request) -> dict:
+    if not _authed(request):  # a locked backend reveals nothing but the fact that it needs an access code
+        return {"status": "ok", "backend": "online", "auth_required": True, "authenticated": False}
     p = provider_name()
     cfg = cfgmod.get()
     u = db.kv_get("usage", {"calls": 0, "tokens_in": 0, "tokens_out": 0, "runs": 0, "mock_calls": 0})
     s = agent.SESSION
     return {
-        "status": "ok", "backend": "online",
+        "status": "ok", "backend": "online", "auth_required": bool(_token()), "authenticated": True,
+        "paid_runs": {"used": PAID_RUNS["n"], "cap": _paid_cap()},
         "llm": {"provider": p, "configured": p != "none", "connected_verified": False, "model": cfg["model"] if p == "anthropic" else ("mock-test-double" if p == "mock" else None),
                 "label": {"anthropic": "Claude API key configured (verified at first call)", "mock": "MOCK test double. Not Claude.", "none": "No API key configured: Claude is not connected"}[p]},
         "usage": {"session": {"calls": s["calls"], "tokens_in": s["tokens_in"], "tokens_out": s["tokens_out"], "runs": s["runs"], "mock_calls": s["mock_calls"]}, "lifetime": u},
@@ -266,6 +302,8 @@ async def create_run(body: dict = Body(...)) -> dict:
         raise HTTPException(409, "Claude is not connected: ANTHROPIC_API_KEY is not set in the backend environment. Use Local Simulation instead.")
     if p == "anthropic" and not body.get("authorize_paid"):
         raise HTTPException(403, "This run makes paid Claude API calls. The operator must authorise it explicitly (authorize_paid).")
+    if p == "anthropic" and PAID_RUNS["n"] >= _paid_cap():
+        raise HTTPException(429, f"Paid-run cap reached for this server process ({_paid_cap()}). Restart the service or raise ATLAS_MAX_PAID_RUNS.")
     scenario = body.get("scenario", "free")
     if scenario not in SCENARIOS:
         raise HTTPException(422, "scenario must be one of " + ", ".join(sorted(SCENARIOS)))
@@ -286,6 +324,8 @@ async def create_run(body: dict = Body(...)) -> dict:
         mid = f"MSG-{db.next_seq('msg', 9101)}"
         db.insert("teams_messages", {"id": mid, "channel": "Orion Delivery", "team": "Project Orion", "from": "E01", "time": db.kv_get("today") + "T" + db.now()[11:19], "text": prompt, "key": f"req:{mid}"})
     run = agent.start_run(prompt, scenario, body.get("outages") or {})
+    if run.provider == "anthropic":
+        PAID_RUNS["n"] += 1
     return {"run": run.id, "provider": run.provider}
 
 

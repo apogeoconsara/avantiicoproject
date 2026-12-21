@@ -285,3 +285,43 @@ def test_db_reset_restores_seed():
     c.put("/api/tables/expenses/EXP-2217", json={"amount": 1})
     assert c.post("/api/db/reset").status_code == 200
     assert db.get("expenses", "EXP-2217")["amount"] == 2000
+
+
+# ---------------------------------------------------------------- public deployment guards
+def test_access_token_gate(monkeypatch):
+    monkeypatch.setenv("ATLAS_ACCESS_TOKEN", "s3cret-code")
+    h = c.get("/api/health").json()
+    assert h["auth_required"] is True and h["authenticated"] is False and "llm" not in h and "db" not in h  # a locked server reveals nothing
+    assert c.get("/api/config").status_code == 401
+    assert c.get("/api/tables").status_code == 401
+    assert c.post("/api/runs", json={"scenario": "budget"}).status_code == 401
+    assert c.get("/api/config", headers={"X-Atlas-Token": "wrong"}).status_code == 401
+    ok = {"X-Atlas-Token": "s3cret-code"}
+    assert c.get("/api/config", headers=ok).status_code == 200
+    h2 = c.get("/api/health", headers=ok).json()
+    assert h2["authenticated"] is True and h2["llm"]["provider"] == "mock"
+    monkeypatch.delenv("ATLAS_ACCESS_TOKEN")
+    assert c.get("/api/config").status_code == 200  # no token configured: local use is unchanged
+
+
+def test_paid_run_cap(monkeypatch):
+    from backend import main as m
+    monkeypatch.setenv("ATLAS_MAX_PAID_RUNS", "0")
+    monkeypatch.setattr(m, "provider_name", lambda: "anthropic")
+    r = c.post("/api/runs", json={"scenario": "budget", "authorize_paid": True})
+    assert r.status_code == 429 and "cap" in r.json()["detail"].lower()
+    assert c.get("/api/health").json()["paid_runs"]["cap"] == 0
+
+
+def test_refuses_public_host_without_token():
+    import subprocess, sys, os
+    env = {**os.environ, "ATLAS_HOST": "0.0.0.0", "ATLAS_ACCESS_TOKEN": ""}
+    r = subprocess.run([sys.executable, "-m", "backend"], env=env, capture_output=True, text=True, timeout=20, cwd=os.path.dirname(os.path.dirname(__file__)))
+    assert r.returncode != 0 and "ATLAS_ACCESS_TOKEN" in (r.stdout + r.stderr)
+
+
+def test_thinking_option_only_for_models_that_accept_it():
+    from backend.llm import thinking_kwargs
+    assert thinking_kwargs("claude-sonnet-5-5") == {"thinking": {"type": "between_tools"}}
+    assert thinking_kwargs("claude-opus-5-5") == {}
+    assert thinking_kwargs("claude-haiku-5-5") == {}

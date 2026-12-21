@@ -13,6 +13,7 @@
   /* what the connection indicators say is exactly what the backend reported */
   function llmChip() {
     const b = A.backend, l = b.llm;
+    if (b.state === 'locked') return `<span class="mid" title="The server needs an access code"><i></i>Claude: locked</span>`;
     if (b.state !== 'online') return `<span class="bad" title="Live AI Agent needs the backend (python -m backend)"><i></i>Claude: not connected</span>`;
     if (l.provider === 'anthropic') return `<span class="mid" title="${A.esc(l.label)}"><i></i>Claude: key set · ${A.esc(l.model || '')}</span>`;
     if (l.provider === 'mock') return `<span class="warn" title="Scripted test double used by the test-suite. Not Claude."><i></i>MOCK model · not Claude</span>`;
@@ -47,6 +48,7 @@
     if (A.engine.running) return A.toast('Wait for the current run to finish or press Restart, then switch mode.');
     const b = A.backend;
     if (m === 'live') {
+      if (b.state === 'locked') { A.api.unlock().then(async (ok) => { if (ok) { await adopt(); topbar(); A.leftInit(); A.centerRefresh(); A.toast('Unlocked. Pick Live AI Agent again.'); } }); return; }
       if (b.state !== 'online') return A.toast('Live AI Agent needs the backend. Start it with “python -m backend”, then reload this page. Nothing is connected, so Local Simulation stays active.');
       if (!b.llm.configured) return A.toast('The backend is online but ANTHROPIC_API_KEY is not set, so Claude is not connected. Local Simulation stays active.');
     }

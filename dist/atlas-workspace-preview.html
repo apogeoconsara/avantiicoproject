@@ -398,6 +398,17 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
 .aff{flex:none;align-self:flex-start;white-space:nowrap}.ael{paint-order:stroke;stroke:#FAFBFC;stroke-width:4px;stroke-linejoin:round}
 .livebar{width:100%}.livebar span{display:block}
 
+/* Teams chat view of the final outcome */
+.chatbtn{display:flex;align-items:center;gap:8px;margin:10px 0 4px}
+.tm-chat{max-width:680px}
+.tm-sys{background:#F3F2F1;border-radius:8px;padding:8px 12px;font-size:12.5px;margin:0 0 10px}
+.tm-sys small{display:block;color:var(--tx3);margin-top:2px}
+.tm-bot{background:#E8EBFA;color:#4B53BC;border-radius:4px;padding:0 5px;font-size:10px;margin-left:4px}
+.tm-res b{display:block;margin-bottom:4px}.tm-res p{margin:4px 0}
+.tm-made{list-style:none;margin:8px 0 0;padding:0;font-size:12.5px}.tm-made li{display:flex;align-items:center;gap:7px;margin:3px 0}
+.tm-foot{color:var(--tx3);font-size:11.5px}.tm-note{margin-top:14px}
+.tm-chat .tm-card{max-width:560px;margin-bottom:2px}
+
 </style>
 </head>
 <body>
@@ -586,6 +597,10 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
   const { bus } = A;
   const base = location.protocol === 'file:' ? 'http://127.0.0.1:8000' : '';
   const api = A.api = { base };
+  const TK = 'atlas.token';
+  api.token = () => { try { return sessionStorage.getItem(TK) || ''; } catch (e) { return ''; } };
+  api.setToken = (t) => { try { if (t) sessionStorage.setItem(TK, t); else sessionStorage.removeItem(TK); } catch (e) { /* ignore */ } };
+  const hdr = (h) => { const t = api.token(); return t ? Object.assign({ 'X-Atlas-Token': t }, h) : h; };
   A.builderDefaults = () => JSON.parse("{\"name\": \"Atlas\", \"description\": \"AI Project Operations Agent. Reads project, finance and calendar systems, reasons over the evidence and proposes actions for human approval.\", \"instructions\": \"You are Atlas, the AI Project Operations Agent of Northwind Consulting.\\nYou help employees understand project status, budget and time-tracking, and you prepare actions for a human to approve.\\n\\nHow you work:\\n1. Understand the request. Call declare_plan first with a short plan.\\n2. Gather evidence ONLY by calling tools. Never state a figure that did not come from a tool result.\\n3. Do not do arithmetic yourself. Use the rules_* tools for forecasts and timesheet reconciliation.\\n4. Separate FACTS (cite evidence ids), HYPOTHESES (clearly unproven) and RECOMMENDATIONS (each must cite evidence). Submit them with submit_findings.\\n5. If a single piece of information is missing and cannot be derived, call ask_user once with the narrowest question.\\n6. Propose changes with propose_actions. You cannot write to any system yourself: every proposal is validated by the rules engine and approved by a named human before a deterministic flow executes it.\\n7. Finish with finish(). Keep rationales short, factual and tied to evidence ids.\", \"objectives\": [\"Keep delivery risks visible and owned.\", \"Detect budget variance early and recommend corrective actions.\", \"Reduce time-entry effort while keeping finance data accurate.\"], \"model\": \"claude-sonnet-5-5\", \"knowledge\": [\"Orion SOW v3\", \"Orion project plan\", \"Orion RAID log\", \"Finance policy FP-12\"], \"rules\": [\"Forecast variance at or above the threshold flags a risk and needs Delivery Lead approval.\", \"Timesheets are drafts only. The employee confirms and submits.\", \"Never duplicate a task, risk or message that already exists.\"], \"maxHoursPerDay\": 24, \"maxTurns\": 14, \"maxTokens\": 60000, \"security\": {\"denyKinds\": [\"post_timesheet\", \"approve_payment\", \"change_budget\", \"post_journal\"], \"requireCitations\": true}}");
   A.getBuilder = () => { A.cfg.builder = Object.assign(A.builderDefaults(), A.cfg.builder || {}); return A.cfg.builder; };
 
@@ -593,10 +608,11 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), (opts && opts.timeout) || 8000);
     let r;
     try {
-      r = await fetch(base + path, { method, headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl.signal });
+      r = await fetch(base + path, { method, headers: hdr(body !== undefined ? { 'Content-Type': 'application/json' } : {}), body: body !== undefined ? JSON.stringify(body) : undefined, signal: ctl.signal });
     } catch (e) { clearTimeout(t); const err = new Error('Backend unreachable'); err.network = true; throw err; }
     clearTimeout(t);
     let data = null; try { data = await r.json(); } catch (e) { /* empty body */ }
+    if (r.status === 401) { api.setToken(''); B.state = 'locked'; bus.emit('backend', B); }
     if (!r.ok) { const err = new Error((data && (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail))) || r.statusText); err.status = r.status; throw err; }
     return data;
   };
@@ -606,15 +622,27 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
   const B = A.backend = {
     state: 'checking', info: null,
     get llm() { return (this.info && this.info.llm) || { provider: 'none', configured: false }; },
-    label() { return { checking: 'checking…', offline: 'offline', online: 'online' }[this.state]; },
-    cls() { return this.state === 'online' ? 'ok' : this.state === 'offline' ? 'bad' : ''; },
+    label() { return { checking: 'checking…', offline: 'offline', online: 'online', locked: 'locked' }[this.state]; },
+    cls() { return this.state === 'online' ? 'ok' : this.state === 'offline' ? 'bad' : this.state === 'locked' ? 'mid' : ''; },
     async probe() {
-      try { this.info = await api.get('/api/health', undefined, { timeout: 2500 }); this.state = 'online'; }
+      try { this.info = await api.get('/api/health', undefined, { timeout: 2500 }); this.state = this.info.auth_required && !this.info.authenticated ? 'locked' : 'online'; }
       catch (e) { this.state = 'offline'; this.info = null; }
       bus.emit('backend', this); return this.state === 'online';
     },
     session() { return (this.info && this.info.usage && this.info.usage.session) || { calls: 0, tokens_in: 0, tokens_out: 0 }; }
   };
+
+  /* ---- public deployments: the backend asks for an access code (set in its environment); the code stays in this tab only ---- */
+  api.unlock = () => new Promise((resolve) => {
+    const root = A.$('#modal-root');
+    root.innerHTML = `<div class="modal-back"><div class="confirm" role="dialog" aria-modal="true" aria-label="Access code">
+      <h3>${A.ui.lock} Access code required</h3><p>This Atlas server is public, so its Live mode is protected. Enter the access code you set in the server environment (<code>ATLAS_ACCESS_TOKEN</code>).</p>
+      <label class="fld"><span>Access code</span><input type="password" id="tkIn" autocomplete="off"></label><p class="fine err" id="tkErr" hidden>That code was not accepted.</p>
+      <div class="acts"><button class="btn primary" id="tkOk">Unlock</button><button class="btn" id="tkNo">Cancel</button></div></div></div>`;
+    const done = (v) => { root.innerHTML = ''; resolve(v); };
+    const go = async () => { api.setToken(A.$('#tkIn').value.trim()); const ok = await B.probe(); if (ok) done(true); else { api.setToken(''); A.$('#tkErr').hidden = false; B.state = 'locked'; } };
+    A.$('#tkOk').addEventListener('click', go); A.$('#tkIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); A.$('#tkNo').addEventListener('click', () => done(false)); A.$('#tkIn').focus();
+  });
 
   /* ---- the browser's dataset mirrors the backend database when it is online (Data Explorer edits reach Local Simulation too) ---- */
   api.hydrate = async () => {
@@ -633,7 +661,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
 
   /* ---- server-sent events over fetch (so a body and abort are possible) ---- */
   api.stream = (path, onEvent, signal) => (async () => {
-    const r = await fetch(base + path, { signal });
+    const r = await fetch(base + path, { signal, headers: hdr({}) });
     if (!r.ok) throw new Error('stream ' + r.status);
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
@@ -1073,6 +1101,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
       if (!A.cfg.tools[from]) throw new FailErr(`${nodes[from].name} is not authorized in Connected tools, so the event cannot be received.`);
       if (A.cfg.outages[from] === 'persistent') throw new FailErr(`${nodes[from].name} is unavailable (simulated outage). The event could not be received.`);
       emitBlock({ id: 'b' + run.step, kind: 'event', layer: 'sys', node: from, title, detail, quote });
+      run.request = { from, title, detail, quote };
       fx.node(from, 'active'); fx.edge(from, 'atlas', 'sys', true);
       log(from, 'sent', title, payload);
       audit('event.received', from, title, nodes[from].short);
@@ -1353,7 +1382,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
       if (!external) run.artifacts.push({ app: 'audit', kind: 'audit', id: run.id, title: 'Audit trail', summary: `${run.audit.length + 1} entries for this run` });
       const all = run.artifacts.slice();
       run.final = { headline, summary, notes };
-      emitBlock({ id: 'b' + run.step, kind: 'outcome', layer: 'det', title: 'Final outcome', headline, summary, notes, artifacts: all, gaps: run.gaps.slice(), counts: Object.assign({}, run.counts), steps: run.step, audit: run.audit.length + 1 });
+      emitBlock({ id: 'b' + run.step, kind: 'outcome', layer: 'det', title: 'Final outcome', headline, summary, notes, request: run.request || null, artifacts: all, gaps: run.gaps.slice(), counts: Object.assign({}, run.counts), steps: run.step, audit: run.audit.length + 1 });
       audit('run.completed', run.id, headline);
       setState('completed');
       bus.emit('outcome', { artifacts: all });
@@ -2345,6 +2374,20 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
       ${(r.items || []).map((i) => `<div class="tm-line">${(r.selected || []).includes(i.id) ? '<span class="okc">' + A.ui.check + '</span>' : '<span class="nc">' + A.ui.x + '</span>'}<div><b>${esc(i.title)}</b><div class="muted sm">${esc(i.detail || '')}</div></div></div>`).join('')}
       <div class="tm-dec">${pill(r.status.toUpperCase(), r.status === 'approved' ? 'green' : 'red')} <span>by <b>${esc(r.approver)}</b>${r.decidedAt ? ' at ' + esc(r.decidedAt) : ''}</span></div>${r.comment ? `<p class="sm">Comment: “${esc(r.comment)}”</p>` : ''}</div>`;
   };
+  /* The result as the requester would see it in Microsoft Teams: request, approval card, Atlas reply. Same data as the feed. */
+  V.chat = (b) => {
+    const me = db.employee('E01') || { name: 'Maya Chen' }, req = b.request || {};
+    const msg = (who, id, time, inner, atlas) => `<div class="tm-msg ${atlas ? 'atl' : ''}">${av(id, 30)}<div><div class="tm-meta"><b>${esc(who)}</b>${atlas ? ' <span class="tm-bot">Atlas · app</span>' : ''} <span>${esc(time || '')}</span></div>${inner}</div></div>`;
+    const first = req.from === 'teams'
+      ? msg(me.name, 'E01', '', `<div class="tm-text">${esc(req.quote || '')}</div>`)
+      : `<div class="tm-sys">${esc(req.title || 'Event received')}${req.quote ? ': <b>' + esc(req.quote) + '</b>' : ''}<small>${esc(req.detail || '')}</small></div>`;
+    const arts = b.artifacts || [];
+    const apr = arts.filter((a) => a.kind === 'approval' && a.record).map((a) => msg('Atlas', 'ATLAS', '', V.approval({ record: Object.assign({}, a.record, { status: String(a.record.status || '').toLowerCase(), decidedAt: a.record.decidedAt || a.record.decided }) }), true)).join('');
+    const made = arts.filter((a) => ['asana', 'd365', 'dataverse', 'teams'].includes(a.app) && a.kind !== 'approval').map((a) => `<li><span class="bico sm">${A.brand[a.app] || ''}</span><b>${esc(a.id)}</b> ${esc(a.title || '')}</li>`).join('');
+    const aud = arts.find((a) => a.kind === 'audit');
+    const reply = msg('Atlas', 'ATLAS', '', `<div class="tm-text tm-res"><b>${esc(b.headline)}</b><p>${esc(b.summary)}</p>${made ? `<ul class="tm-made">${made}</ul>` : ''}<p class="tm-foot">Evidence and audit trail: ${esc(aud ? aud.id : 'in the app')}</p></div>`, true);
+    return `<div class="tm-chat"><div class="tm-chan">Chat · <b>Atlas</b> with ${esc(me.name)}</div>${first}${apr}${reply}<p class="muted sm tm-note">This is how the result would arrive in Teams in production (message plus adaptive card). Nothing was sent to a real Teams tenant.</p></div>`;
+  };
   V.audit = (a) => {
     const rows = store.state().audit.filter((x) => !a || !a.id || x.run === a.id || a.id === '*');
     return `<h3 class="aw-h">Audit trail ${a && a.id && a.id !== '*' ? '· ' + esc(a.id) : ''} <span class="muted sm">${rows.length} entries</span></h3><table class="tbl aud"><thead><tr><th>ID</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead><tbody>${rows.map((x) => `<tr><td><b>${esc(x.id)}</b></td><td>${esc(x.actor)}</td><td><code>${esc(x.action)}</code></td><td>${esc(x.target)}</td><td>${esc(x.detail)}</td></tr>`).join('')}</tbody></table>`;
@@ -2378,6 +2421,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
       else body = '<p class="muted">No simulated view.</p>';
       show(frame(app, esc(title), body, app === 'audit' ? 'wide' : ''));
     },
+    chat(b) { show(frame('teams', 'Chat with Atlas', V.chat(b), 'wide')); },
     home(app) { this.open(app, null); }
   };
   /* live artifacts whose detail lives in the backend database: timesheet drafts and the audit trail */
@@ -2716,6 +2760,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
     outcome: (b) => {
       const tot = b.counts.ai + b.counts.det + b.counts.human + b.counts.sys || 1, seg = (k, c) => b.counts[k] ? `<i class="sg sg-${c}" style="flex:${b.counts[k]}" title="${b.counts[k]} steps"></i>` : '';
       return head(b, 'Final outcome') + `<div class="bd"><p class="headline">${esc(b.headline)}</p><p class="osum">${esc(b.summary)}</p>
+        <button class="btn primary chatbtn" data-chat>${appIcon('teams')}<span>View the result as a Teams chat</span></button>
         <div class="whl">Where the result lives <small>click to open the simulated app</small></div><div class="arts">${b.artifacts.map((a, i) => `<button class="art" data-art="${i}" style="--i:${i}">${appIcon(a.app)}<span class="ai2"><b>${esc(a.id)}</b><small>${esc(a.title)}</small><em>${esc(a.summary || '')}</em></span><span class="ico">${A.ui.link}</span></button>`).join('')}</div>
         ${b.gaps.length ? `<div class="msgline warn">${A.ui.warn}Coverage gaps: ${esc(b.gaps.join('; '))}</div>` : ''}
         <div class="stats"><div class="bar">${seg('ai', 'ai')}${seg('det', 'det')}${seg('human', 'human')}${seg('sys', 'sys')}</div><div class="lgd"><span><i class="sg sg-ai"></i>${b.counts.ai} AI</span><span><i class="sg sg-det"></i>${b.counts.det} deterministic</span><span><i class="sg sg-human"></i>${b.counts.human} human</span><span><i class="sg sg-sys"></i>${b.counts.sys} event</span><span class="grow"></span><span>${b.steps} steps · ${b.audit} audit entries</span></div></div></div>`;
@@ -2729,6 +2774,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
   function bindBlock(el, b) {
     $$('[data-ev]', el).forEach((x) => x.addEventListener('click', () => bus.emit('inspect:ev', x.dataset.ev)));
     $$('[data-tc]', el).forEach((x) => x.addEventListener('click', () => bus.emit('inspect:tc', x.dataset.tc)));
+    $$('[data-chat]', el).forEach((x) => x.addEventListener('click', () => A.apps.chat(b)));
     $$('[data-art]', el).forEach((x) => x.addEventListener('click', () => { const a = b.artifacts[+x.dataset.art]; A.apps.open(a.app, a.id, a); }));
     if (b.kind === 'approval' && b.status === 'pending') {
       const upd = () => { const n = $$('[data-it]:checked', el).length; const ap = $('[data-act=approve]', el); ap.textContent = `Approve selected (${n})`; ap.disabled = n === 0; };
@@ -2983,6 +3029,11 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
 
   async function shell() {
     const root = $('#view-data');
+    if (A.backend.state === 'locked') {
+      root.innerHTML = `<div class="vw-h"><div><h2>Data Explorer</h2><p>The relational database behind the agent.</p></div></div><div class="offline"><b>This server is locked.</b><p>Enter the access code to read and edit the database.</p><p><button class="btn primary" id="dxUnlock">Enter access code</button></p></div>`;
+      $('#dxUnlock').addEventListener('click', async () => { if (await A.api.unlock()) { await A.api.hydrate(); A.topbar(); list = null; cur = null; shell(); } });
+      return;
+    }
     if (A.backend.state !== 'online') {
       root.innerHTML = `<div class="vw-h"><div><h2>Data Explorer</h2><p>The relational database behind the agent.</p></div></div><div class="offline"><b>The backend is offline.</b><p>The Data Explorer edits the SQLite database owned by the backend. Start it and reload:</p><pre>pip install -r requirements.txt\npython -m backend</pre><p class="muted">Local Simulation keeps working without it, on the browser dataset.</p></div>`;
       return;
@@ -3283,6 +3334,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
   /* what the connection indicators say is exactly what the backend reported */
   function llmChip() {
     const b = A.backend, l = b.llm;
+    if (b.state === 'locked') return `<span class="mid" title="The server needs an access code"><i></i>Claude: locked</span>`;
     if (b.state !== 'online') return `<span class="bad" title="Live AI Agent needs the backend (python -m backend)"><i></i>Claude: not connected</span>`;
     if (l.provider === 'anthropic') return `<span class="mid" title="${A.esc(l.label)}"><i></i>Claude: key set · ${A.esc(l.model || '')}</span>`;
     if (l.provider === 'mock') return `<span class="warn" title="Scripted test double used by the test-suite. Not Claude."><i></i>MOCK model · not Claude</span>`;
@@ -3317,6 +3369,7 @@ body.live .toolbar{border-bottom-color:var(--ai-line)}
     if (A.engine.running) return A.toast('Wait for the current run to finish or press Restart, then switch mode.');
     const b = A.backend;
     if (m === 'live') {
+      if (b.state === 'locked') { A.api.unlock().then(async (ok) => { if (ok) { await adopt(); topbar(); A.leftInit(); A.centerRefresh(); A.toast('Unlocked. Pick Live AI Agent again.'); } }); return; }
       if (b.state !== 'online') return A.toast('Live AI Agent needs the backend. Start it with “python -m backend”, then reload this page. Nothing is connected, so Local Simulation stays active.');
       if (!b.llm.configured) return A.toast('The backend is online but ANTHROPIC_API_KEY is not set, so Claude is not connected. Local Simulation stays active.');
     }
