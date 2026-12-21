@@ -28,6 +28,17 @@ def provider_name() -> str:
     return "anthropic" if os.environ.get("ANTHROPIC_API_KEY", "").strip() else "none"
 
 
+def thinking_kwargs(model: str) -> dict[str, Any]:
+    """Request options that depend on the model.
+
+    Sonnet 5.5 thinks by default and ties thinking blocks to the conversation, but this loop replays only text and
+    tool_use blocks and caps each reply at a small max_tokens that thinking would eat into. "between_tools" is its
+    documented way to run without thinking blocks (effort stays at the default, which it accepts). Other models are
+    left at their defaults: this option is rejected there.
+    """
+    return {"thinking": {"type": "between_tools"}} if model.startswith("claude-sonnet-5-5") else {}
+
+
 class AnthropicLLM:
     provider = "anthropic"
 
@@ -44,7 +55,7 @@ class AnthropicLLM:
         import anthropic
 
         try:
-            r = await self._c.messages.create(model=self.model, system=system, messages=messages, tools=tools, max_tokens=max_tokens)
+            r = await self._c.messages.create(model=self.model, system=system, messages=messages, tools=tools, max_tokens=max_tokens, **thinking_kwargs(self.model))
         except anthropic.AuthenticationError:
             raise LLMUnavailable("Claude rejected the API key (authentication failed). Check ANTHROPIC_API_KEY.") from None
         except anthropic.NotFoundError:

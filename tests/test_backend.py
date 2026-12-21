@@ -318,3 +318,10 @@ def test_refuses_public_host_without_token():
     env = {**os.environ, "ATLAS_HOST": "0.0.0.0", "ATLAS_ACCESS_TOKEN": ""}
     r = subprocess.run([sys.executable, "-m", "backend"], env=env, capture_output=True, text=True, timeout=20, cwd=os.path.dirname(os.path.dirname(__file__)))
     assert r.returncode != 0 and "ATLAS_ACCESS_TOKEN" in (r.stdout + r.stderr)
+
+
+def test_thinking_option_only_for_models_that_accept_it():
+    from backend.llm import thinking_kwargs
+    assert thinking_kwargs("claude-sonnet-5-5") == {"thinking": {"type": "between_tools"}}
+    assert thinking_kwargs("claude-opus-5-5") == {}
+    assert thinking_kwargs("claude-haiku-5-5") == {}
