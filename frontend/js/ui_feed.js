@@ -62,6 +62,7 @@
     outcome: (b) => {
       const tot = b.counts.ai + b.counts.det + b.counts.human + b.counts.sys || 1, seg = (k, c) => b.counts[k] ? `<i class="sg sg-${c}" style="flex:${b.counts[k]}" title="${b.counts[k]} steps"></i>` : '';
       return head(b, 'Final outcome') + `<div class="bd"><p class="headline">${esc(b.headline)}</p><p class="osum">${esc(b.summary)}</p>
+        <button class="btn primary chatbtn" data-chat>${appIcon('teams')}<span>View the result as a Teams chat</span></button>
         <div class="whl">Where the result lives <small>click to open the simulated app</small></div><div class="arts">${b.artifacts.map((a, i) => `<button class="art" data-art="${i}" style="--i:${i}">${appIcon(a.app)}<span class="ai2"><b>${esc(a.id)}</b><small>${esc(a.title)}</small><em>${esc(a.summary || '')}</em></span><span class="ico">${A.ui.link}</span></button>`).join('')}</div>
         ${b.gaps.length ? `<div class="msgline warn">${A.ui.warn}Coverage gaps: ${esc(b.gaps.join('; '))}</div>` : ''}
         <div class="stats"><div class="bar">${seg('ai', 'ai')}${seg('det', 'det')}${seg('human', 'human')}${seg('sys', 'sys')}</div><div class="lgd"><span><i class="sg sg-ai"></i>${b.counts.ai} AI</span><span><i class="sg sg-det"></i>${b.counts.det} deterministic</span><span><i class="sg sg-human"></i>${b.counts.human} human</span><span><i class="sg sg-sys"></i>${b.counts.sys} event</span><span class="grow"></span><span>${b.steps} steps · ${b.audit} audit entries</span></div></div></div>`;
@@ -75,6 +76,7 @@
   function bindBlock(el, b) {
     $$('[data-ev]', el).forEach((x) => x.addEventListener('click', () => bus.emit('inspect:ev', x.dataset.ev)));
     $$('[data-tc]', el).forEach((x) => x.addEventListener('click', () => bus.emit('inspect:tc', x.dataset.tc)));
+    $$('[data-chat]', el).forEach((x) => x.addEventListener('click', () => A.apps.chat(b)));
     $$('[data-art]', el).forEach((x) => x.addEventListener('click', () => { const a = b.artifacts[+x.dataset.art]; A.apps.open(a.app, a.id, a); }));
     if (b.kind === 'approval' && b.status === 'pending') {
       const upd = () => { const n = $$('[data-it]:checked', el).length; const ap = $('[data-act=approve]', el); ap.textContent = `Approve selected (${n})`; ap.disabled = n === 0; };

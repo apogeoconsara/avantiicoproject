@@ -164,6 +164,18 @@ async function test(name, fn) {
     await p.keyboard.press('Escape'); ok(await p.locator('#modal-root > *').count() === 0, 'ESC closes it');
   });
 
+  for (const sc of ['health', 'budget', 'timesheet']) {
+    await test('12. Result as a Teams chat · ' + sc, async (p) => {
+      await runToEnd(p, sc);
+      await p.locator('[data-chat]').last().click(); await p.waitForSelector('.tm-chat');
+      const t = await p.textContent('.tm-chat'), head = (await p.locator('.blk-outcome .headline').last().textContent()).trim();
+      ok(/Atlas · Approval request APR-/.test(t) && /APPROVED/.test(t), 'chat shows the approval card with the decision');
+      ok((await p.locator('.tm-chat .tm-res > b').textContent()).trim() === head, 'chat shows the same final outcome headline as the feed');
+      ok(/Nothing was sent to a real Teams tenant/.test(t), 'chat states that nothing was sent to real Teams');
+      await p.keyboard.press('Escape'); ok(await p.locator('#modal-root > *').count() === 0, 'ESC closes the chat');
+    });
+  }
+
   await browser.close();
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) { console.log('\nFailures:\n - ' + failures.join('\n - ')); process.exit(1); }

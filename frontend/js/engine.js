@@ -123,6 +123,7 @@
       if (!A.cfg.tools[from]) throw new FailErr(`${nodes[from].name} is not authorized in Connected tools, so the event cannot be received.`);
       if (A.cfg.outages[from] === 'persistent') throw new FailErr(`${nodes[from].name} is unavailable (simulated outage). The event could not be received.`);
       emitBlock({ id: 'b' + run.step, kind: 'event', layer: 'sys', node: from, title, detail, quote });
+      run.request = { from, title, detail, quote };
       fx.node(from, 'active'); fx.edge(from, 'atlas', 'sys', true);
       log(from, 'sent', title, payload);
       audit('event.received', from, title, nodes[from].short);
@@ -403,7 +404,7 @@
       if (!external) run.artifacts.push({ app: 'audit', kind: 'audit', id: run.id, title: 'Audit trail', summary: `${run.audit.length + 1} entries for this run` });
       const all = run.artifacts.slice();
       run.final = { headline, summary, notes };
-      emitBlock({ id: 'b' + run.step, kind: 'outcome', layer: 'det', title: 'Final outcome', headline, summary, notes, artifacts: all, gaps: run.gaps.slice(), counts: Object.assign({}, run.counts), steps: run.step, audit: run.audit.length + 1 });
+      emitBlock({ id: 'b' + run.step, kind: 'outcome', layer: 'det', title: 'Final outcome', headline, summary, notes, request: run.request || null, artifacts: all, gaps: run.gaps.slice(), counts: Object.assign({}, run.counts), steps: run.step, audit: run.audit.length + 1 });
       audit('run.completed', run.id, headline);
       setState('completed');
       bus.emit('outcome', { artifacts: all });

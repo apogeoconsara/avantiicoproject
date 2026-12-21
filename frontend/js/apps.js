@@ -66,6 +66,20 @@
       ${(r.items || []).map((i) => `<div class="tm-line">${(r.selected || []).includes(i.id) ? '<span class="okc">' + A.ui.check + '</span>' : '<span class="nc">' + A.ui.x + '</span>'}<div><b>${esc(i.title)}</b><div class="muted sm">${esc(i.detail || '')}</div></div></div>`).join('')}
       <div class="tm-dec">${pill(r.status.toUpperCase(), r.status === 'approved' ? 'green' : 'red')} <span>by <b>${esc(r.approver)}</b>${r.decidedAt ? ' at ' + esc(r.decidedAt) : ''}</span></div>${r.comment ? `<p class="sm">Comment: “${esc(r.comment)}”</p>` : ''}</div>`;
   };
+  /* The result as the requester would see it in Microsoft Teams: request, approval card, Atlas reply. Same data as the feed. */
+  V.chat = (b) => {
+    const me = db.employee('E01') || { name: 'Maya Chen' }, req = b.request || {};
+    const msg = (who, id, time, inner, atlas) => `<div class="tm-msg ${atlas ? 'atl' : ''}">${av(id, 30)}<div><div class="tm-meta"><b>${esc(who)}</b>${atlas ? ' <span class="tm-bot">Atlas · app</span>' : ''} <span>${esc(time || '')}</span></div>${inner}</div></div>`;
+    const first = req.from === 'teams'
+      ? msg(me.name, 'E01', '', `<div class="tm-text">${esc(req.quote || '')}</div>`)
+      : `<div class="tm-sys">${esc(req.title || 'Event received')}${req.quote ? ': <b>' + esc(req.quote) + '</b>' : ''}<small>${esc(req.detail || '')}</small></div>`;
+    const arts = b.artifacts || [];
+    const apr = arts.filter((a) => a.kind === 'approval' && a.record).map((a) => msg('Atlas', 'ATLAS', '', V.approval({ record: Object.assign({}, a.record, { status: String(a.record.status || '').toLowerCase(), decidedAt: a.record.decidedAt || a.record.decided }) }), true)).join('');
+    const made = arts.filter((a) => ['asana', 'd365', 'dataverse', 'teams'].includes(a.app) && a.kind !== 'approval').map((a) => `<li><span class="bico sm">${A.brand[a.app] || ''}</span><b>${esc(a.id)}</b> ${esc(a.title || '')}</li>`).join('');
+    const aud = arts.find((a) => a.kind === 'audit');
+    const reply = msg('Atlas', 'ATLAS', '', `<div class="tm-text tm-res"><b>${esc(b.headline)}</b><p>${esc(b.summary)}</p>${made ? `<ul class="tm-made">${made}</ul>` : ''}<p class="tm-foot">Evidence and audit trail: ${esc(aud ? aud.id : 'in the app')}</p></div>`, true);
+    return `<div class="tm-chat"><div class="tm-chan">Chat · <b>Atlas</b> with ${esc(me.name)}</div>${first}${apr}${reply}<p class="muted sm tm-note">This is how the result would arrive in Teams in production (message plus adaptive card). Nothing was sent to a real Teams tenant.</p></div>`;
+  };
   V.audit = (a) => {
     const rows = store.state().audit.filter((x) => !a || !a.id || x.run === a.id || a.id === '*');
     return `<h3 class="aw-h">Audit trail ${a && a.id && a.id !== '*' ? '· ' + esc(a.id) : ''} <span class="muted sm">${rows.length} entries</span></h3><table class="tbl aud"><thead><tr><th>ID</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead><tbody>${rows.map((x) => `<tr><td><b>${esc(x.id)}</b></td><td>${esc(x.actor)}</td><td><code>${esc(x.action)}</code></td><td>${esc(x.target)}</td><td>${esc(x.detail)}</td></tr>`).join('')}</tbody></table>`;
@@ -99,6 +113,7 @@
       else body = '<p class="muted">No simulated view.</p>';
       show(frame(app, esc(title), body, app === 'audit' ? 'wide' : ''));
     },
+    chat(b) { show(frame('teams', 'Chat with Atlas', V.chat(b), 'wide')); },
     home(app) { this.open(app, null); }
   };
   /* live artifacts whose detail lives in the backend database: timesheet drafts and the audit trail */
